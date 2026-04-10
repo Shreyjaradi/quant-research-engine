@@ -1,0 +1,164 @@
+# ─────────────────────────────────────────────────────────────
+# quant-research-engine  |  config.yaml
+# All strategy parameters live here — no magic numbers in code.
+# ─────────────────────────────────────────────────────────────
+
+# ── Data ──────────────────────────────────────────────────────
+data:
+  cache_dir: "~/.quant_cache"          # parquet files stored here
+  start_date: "2005-01-01"             # covers 2008 GFC onwards
+  end_date:   "today"                  # auto-resolves to current date
+
+  markets:
+    us:
+      name: "S&P 500"
+      index_ticker: "^GSPC"
+      benchmark: "SPY"
+      exchange: "NYSE"
+      currency: "USD"
+      timezone: "America/New_York"
+      session_open:  "09:30"
+      session_close: "16:00"
+
+    india:
+      name: "Nifty 50"
+      index_ticker: "^NSEI"
+      benchmark: "^NSEI"
+      exchange: "NSE"
+      currency: "INR"
+      timezone: "Asia/Kolkata"
+      session_open:  "09:15"
+      session_close: "15:30"
+
+    europe:
+      name: "DAX"
+      index_ticker: "^GDAXI"
+      benchmark: "EWG"               # iShares MSCI Germany ETF
+      exchange: "XETRA"
+      currency: "EUR"
+      timezone: "Europe/Berlin"
+      session_open:  "09:00"
+      session_close: "17:30"
+
+    japan:
+      name: "Nikkei 225"
+      index_ticker: "^N225"
+      benchmark: "EWJ"               # iShares MSCI Japan ETF
+      exchange: "TSE"
+      currency: "JPY"
+      timezone: "Asia/Tokyo"
+      session_open:  "09:00"
+      session_close: "15:00"
+
+# ── Universe ──────────────────────────────────────────────────
+universe:
+  us_equity:
+    source: "sp500_wikipedia"          # scraped from Wikipedia
+    min_market_cap_usd: 1_000_000_000  # $1B minimum
+    min_avg_daily_volume: 500_000      # shares/day
+    exclude_sectors: []                # add e.g. "Energy" to skip
+
+  india_equity:
+    source: "nifty50_static"           # static list in universe.py
+    currency: "INR"
+
+# ── Signal parameters (Murphy) ────────────────────────────────
+signals:
+  rsi:
+    period: 14
+    oversold: 30
+    overbought: 70
+
+  macd:
+    fast: 12
+    slow: 26
+    signal: 9
+
+  bollinger:
+    period: 20
+    std_dev: 2.0
+
+  atr:
+    period: 14
+
+  sr_zones:
+    eps_pct: 0.015                     # DBSCAN epsilon (1.5% of price)
+    min_touches: 2
+    lookback_bars: 252                 # 1 trading year
+
+  trendline:
+    min_touches: 3                     # Murphy Rule of Three — hard minimum
+    extrema_order: 5
+    touch_tolerance_atr: 0.35
+
+  volume:
+    avg_period: 20                     # Murphy standard
+    confirmation_threshold: 1.2        # must be 1.2× average to confirm
+
+# ── Global sync parameters ────────────────────────────────────
+global_sync:
+  correlation:
+    rolling_window: 60                 # trading days
+    high_regime_threshold: 0.65
+    low_regime_threshold: 0.35
+
+  spillover:
+    us_lookback_minutes: 60            # last hour of US session
+    min_r_squared: 0.15                # minimum fit quality to use model
+
+# ── Factor model (Fama-French) ────────────────────────────────
+factors:
+  model: "FF5"                         # FF3, FF5, or FF5+Mom
+  rolling_window: 63                   # trading days (~1 quarter)
+  min_r_squared: 0.10                  # minimum to trust betas
+  factors: ["Mkt-RF", "SMB", "HML", "RMW", "CMA", "Mom"]
+
+# ── Execution cost model ──────────────────────────────────────
+execution:
+  spread:
+    model: "fixed_bps"
+    large_cap_bps: 3                   # 3 basis points (bid/ask half-spread)
+    mid_cap_bps: 7
+    small_cap_bps: 15
+
+  market_impact:
+    model: "almgren_chriss_linear"
+    eta: 0.0001                        # temporary impact coefficient
+    gamma: 0.0000                      # permanent impact (0 for daily bars)
+
+  commission_per_share: 0.005          # $0.005/share (Interactive Brokers)
+  min_commission: 1.00                 # $1 minimum per order
+
+# ── Position sizing ───────────────────────────────────────────
+sizing:
+  method: "fractional_kelly"
+  kelly_fraction: 0.5                  # half-Kelly (safer, smoother equity curve)
+  vol_target_annual: 0.15              # 15% annualised portfolio vol target
+  max_position_pct: 0.05              # max 5% of portfolio in one stock
+  max_sector_pct: 0.25                # max 25% in one sector
+  max_gross_exposure: 1.0             # fully invested max
+  atr_risk_per_trade: 0.01            # risk 1% of portfolio per ATR unit
+
+# ── Backtest ──────────────────────────────────────────────────
+backtest:
+  initial_capital: 1_000_000          # $1M paper portfolio
+  currency: "USD"
+
+  walk_forward:
+    train_years: 3
+    test_months: 6
+    step_months: 3                     # roll forward every quarter
+    min_train_samples: 500             # minimum bars to fit on
+
+  holding_period:
+    target_days: 5                     # target 5-day hold (1 week)
+    max_days: 15                       # force exit after 15 days
+
+  stop_loss_atr: 2.0                  # stop = entry − 2×ATR
+  take_profit_atr: 3.0                # target = entry + 3×ATR (1.5:1 R/R)
+
+# ── Logging ───────────────────────────────────────────────────
+logging:
+  level: "INFO"                        # DEBUG | INFO | WARNING | ERROR
+  file: "~/.quant_cache/logs/engine.log"
+  rotation: "1 week"
